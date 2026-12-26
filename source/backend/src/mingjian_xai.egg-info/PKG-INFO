@@ -1,0 +1,37 @@
+Metadata-Version: 2.4
+Name: mingjian-xai
+Version: 0.1.0
+Summary: Versioned, evidence-driven explainable decision support
+Requires-Python: <3.14,>=3.11
+Requires-Dist: fastapi<1,>=0.115
+Requires-Dist: uvicorn[standard]<1,>=0.34
+Requires-Dist: pydantic-settings<3,>=2.7
+Requires-Dist: sqlalchemy<3,>=2.0.36
+Requires-Dist: alembic<2,>=1.14
+Requires-Dist: psycopg[binary]<4,>=3.2
+Requires-Dist: celery[redis]<6,>=5.4
+Requires-Dist: httpx<1,>=0.28
+Requires-Dist: python-multipart>=0.0.20
+Requires-Dist: numpy<3,>=2.0
+Requires-Dist: pandas<3,>=2.2
+Requires-Dist: scipy<2,>=1.14
+Requires-Dist: scikit-learn<2,>=1.6
+Requires-Dist: xgboost<4,>=2.1
+Requires-Dist: shap<1,>=0.47
+Requires-Dist: lime>=0.2.0.1
+Requires-Dist: interpret-core<1,>=0.6
+Requires-Dist: dice-ml<1,>=0.11
+Requires-Dist: torch<3,>=2.5
+Requires-Dist: pytorch-tabnet<5,>=4.1
+Requires-Dist: joblib>=1.4
+Requires-Dist: xlrd>=2.0
+Requires-Dist: pyarrow>=18
+Requires-Dist: pyyaml>=6
+Requires-Dist: matplotlib<4,>=3.9
+Requires-Dist: mlflow-skinny<4,>=2.20
+Requires-Dist: typer<1,>=0.15
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Requires-Dist: pytest-cov>=6; extra == "dev"
+Requires-Dist: ruff>=0.11; extra == "dev"
+Requires-Dist: playwright>=1.50; extra == "dev"

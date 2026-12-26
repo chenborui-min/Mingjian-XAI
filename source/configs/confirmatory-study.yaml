@@ -1,0 +1,70 @@
+schema: 1
+study_id: mingjian-2026-v1
+datasets: [credit, bank]
+families: [logistic, tree, xgboost, ebm, tabnet, ft_transformer]
+seeds: [17, 29, 43, 71, 101]
+training_profile: research
+execution:
+  analysis_threads: 4
+  inference_device: cpu
+  training_neural_device: cuda_if_available
+selection:
+  split: D_tune_before_refit
+  primary: average_precision
+  family_rule: largest mean AP across all five seeds
+  tie_tolerance: 0.0001
+  complexity_order: [logistic, tree, ebm, xgboost, tabnet, ft_transformer]
+review:
+  train_split: D_rank
+  gate_split: D_gate
+  capacity_fractions: [0.1, 0.2, 0.3, 0.4, 0.5]
+  primary_fraction: 0.2
+  primary_comparison: [B5_explanation_enhanced, B3_no_explanation]
+  bootstrap_repeats: 1000
+  bank_block_size: 32
+  bank_block_sensitivity: [16, 64, 128]
+explanation:
+  n_cases: 1000
+  repeats: 10
+  permutations: 12
+  lime_samples: 3000
+attention:
+  n_cases: 1000
+counterfactual:
+  n_cases: 500
+  eligibility: original calibrated probability at or above frozen threshold
+  target: below frozen threshold minus margin
+  count: 3
+  margin: 0.03
+  max_changes: 3
+  equal_calls: {budget: 6000, seconds_safety_cap: 120}
+  equal_time: {seconds: 10, calls_safety_cap: 50000}
+  methods: [C0_nearest, C1_dice_random, C2_dice_genetic, C3_beam, C4_support, C5_full]
+  method_order: per-case seeded permutation using seed, original row_id, and budget regime
+  screening_budget_reserve_fraction: 0.2
+  dice_target: requested frozen threshold plus or minus margin; numeric permitted ranges supplied to generator
+  audit: {input_repeats: 20, seed_offset: 700001, fixed_original_threshold: true}
+development:
+  budget_cases: 24
+  generation_budgets: [1500, 3000, 6000]
+  explanation_cases: 24
+  explanation_permutations: [2, 4, 8, 12]
+claims:
+  - id: H1
+    hypothesis: explanation features improve paired error capture at 20 percent review capacity
+    status: untested
+  - id: H2
+    hypothesis: full search improves independent robustness while disclosing coverage and total costs
+    status: untested
+  - id: E1
+    hypothesis: input, prediction, explanation, threshold and replay use consistent immutable versions
+    status: engineering_verification_required
+confirmatory_statistics:
+  primary_family: [H1-credit, H1-bank, H2-credit, H2-bank]
+  familywise_alpha: 0.05
+  per_comparison_interval: 0.9875
+  crossed_bootstrap_repeats: 5000
+  H1_primary: mean seed error capture difference at q20 B5 minus B3
+  H1_specificity_control: matched random descriptors B4 plus matched missingness
+  H2_primary: all-attempt input-stress-validity-weighted coverage C5 minus C3 at equal calls
+  secondary: equal-time regime, version validity, conditional distance, all costs, other baselines and groups

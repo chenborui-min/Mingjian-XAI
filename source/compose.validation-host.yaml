@@ -1,0 +1,38 @@
+# Local validation only: avoid altering an existing host Docker firewall.
+# Every service listens on dedicated loopback ports in the WSL host namespace.
+x-host-environment: &host-environment
+  MINGJIAN_DATABASE_URL: postgresql+psycopg://mingjian:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@127.0.0.1:55433/mingjian
+  MINGJIAN_BROKER_URL: redis://127.0.0.1:56380/0
+  MINGJIAN_HOST: 127.0.0.1
+  MINGJIAN_PORT: 8183
+services:
+  postgres:
+    network_mode: host
+    environment:
+      PGPORT: "55433"
+    command: [postgres, -p, "55433", -c, "listen_addresses=127.0.0.1"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -p 55433 -U mingjian -d mingjian"]
+  redis:
+    network_mode: host
+    command: [redis-server, --bind, "127.0.0.1", --port, "56380", --appendonly, "yes", --maxmemory-policy, noeviction]
+    healthcheck:
+      test: [CMD, redis-cli, -p, "56380", ping]
+  migrate:
+    network_mode: host
+    environment: *host-environment
+  api:
+    network_mode: host
+    ports: !reset []
+    environment: *host-environment
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8183/api/v1/health')"]
+  dispatcher:
+    network_mode: host
+    environment: *host-environment
+  interactive-worker:
+    network_mode: host
+    environment: *host-environment
+  training-worker:
+    network_mode: host
+    environment: *host-environment

@@ -1,0 +1,78 @@
+name: mingjian-xai
+x-app: &app
+  image: ${MINGJIAN_IMAGE:-mingjian-xai:local}
+  build: .
+  environment: &environment
+    MINGJIAN_DATABASE_URL: postgresql+psycopg://mingjian:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/mingjian
+    MINGJIAN_EXECUTOR: celery
+    MINGJIAN_BROKER_URL: redis://redis:6379/0
+    MINGJIAN_HOST: 0.0.0.0
+    MINGJIAN_COOKIE_SECURE: ${MINGJIAN_COOKIE_SECURE:-false}
+    MINGJIAN_ALLOWED_ORIGINS: ${MINGJIAN_ALLOWED_ORIGINS:-["http://127.0.0.1:8181","http://localhost:8181"]}
+  volumes:
+    - ${MINGJIAN_STATE_DIR:-./.runtime/container}:/app/.runtime
+    - ${MINGJIAN_CACHE_DIR:-./.cache/container}:/app/.cache
+    - ${MINGJIAN_DATA_DIR:-./data}:/app/data
+    - ${MINGJIAN_ARTIFACTS_DIR:-./artifacts}:/app/artifacts
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  restart: unless-stopped
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: mingjian
+      POSTGRES_USER: mingjian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: ["${MINGJIAN_POSTGRES_DIR:-./.runtime/postgres}:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U mingjian -d mingjian"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+    volumes: ["${MINGJIAN_REDIS_DIR:-./.runtime/redis}:/data"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: [python, -m, alembic, upgrade, head]
+    restart: "no"
+  api:
+    <<: *app
+    ports: ["127.0.0.1:${MINGJIAN_PUBLISHED_PORT:-8181}:8181"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8181/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  dispatcher:
+    <<: *app
+    command: [python, -m, mingjian.cli, dispatcher]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  interactive-worker:
+    <<: *app
+    command: [celery, -A, mingjian.queue:celery_app, worker, -Q, interactive, --concurrency=2, --loglevel=INFO]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  training-worker:
+    <<: *app
+    command: [celery, -A, mingjian.queue:celery_app, worker, -Q, training, --concurrency=1, --loglevel=INFO]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}

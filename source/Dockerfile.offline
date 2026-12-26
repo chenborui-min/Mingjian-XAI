@@ -1,0 +1,31 @@
+FROM node:22-alpine AS frontend
+WORKDIR /build
+COPY npm-cache/ /tmp/npm-cache/
+COPY frontend/package*.json ./
+RUN npm ci --offline --cache=/tmp/npm-cache --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim AS packages
+COPY wheels/ /wheels/
+COPY source/requirements-linux-lock.txt /requirements-linux-lock.txt
+RUN pip install --no-index --find-links=/wheels --prefix=/opt/packages -r /requirements-linux-lock.txt
+
+FROM python:3.12-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1 MINGJIAN_ROOT=/app MINGJIAN_HOST=0.0.0.0 \
+    PYTHONPATH=/app/backend/src:/opt/packages/lib/python3.12/site-packages PATH=/opt/packages/bin:$PATH \
+    MPLCONFIGDIR=/app/.cache/matplotlib MLFLOW_DISABLE_AGENT_HINT=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
+WORKDIR /app
+COPY debs/ /tmp/debs/
+RUN dpkg -i /tmp/debs/*.deb
+COPY --from=packages /opt/packages /opt/packages
+COPY source/ ./
+COPY --from=frontend /build/dist ./frontend/dist
+RUN pip install --no-deps --no-build-isolation --prefix=/opt/packages -e . \
+    && chmod -R go-w /app/backend /app/scripts /app/configs /app/frontend \
+    && useradd --uid 10001 --create-home appuser \
+    && mkdir -p /app/.runtime /app/.cache /app/artifacts /app/data \
+    && chown -R appuser:appuser /app/.runtime /app/.cache /app/artifacts /app/data
+USER appuser
+EXPOSE 8181
+CMD ["python", "-m", "mingjian.cli", "serve"]

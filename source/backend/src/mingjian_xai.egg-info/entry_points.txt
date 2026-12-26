@@ -1,0 +1,2 @@
+[console_scripts]
+mingjian = mingjian.cli:app
