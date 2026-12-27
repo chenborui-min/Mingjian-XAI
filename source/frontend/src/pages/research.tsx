@@ -1,3 +1,6 @@
+import historicalIds from "../historical.json";
+const originalRuns = new Set(historicalIds);
+import { Reliability } from "../reliability";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -69,6 +72,7 @@ export function CounterfactualLab() {
     [margin, setMargin] = useState(0.03),
     [job, setJob] = useState(""),
     [budget, setBudget] = useState(6000);
+  const [variant,setVariant]=useState("v2"),[risk,setRisk]=useState(10);
   const [ranges, setRanges] = useState<Record<string, [number, number]>>({});
   const detail = active.detail.data,
     prediction = detail?.predictions[0];
@@ -98,7 +102,7 @@ export function CounterfactualLab() {
     if (!prediction) return;
     try {
       const task = await post<Job>("/counterfactuals", {
-        prediction_id: prediction.id,
+        prediction_id: prediction.id, variant:mode==="historical"?variant:"legacy", risk:risk/100,
         mode,
         locked,
         permitted_ranges: ranges,
@@ -134,7 +138,8 @@ export function CounterfactualLab() {
       message.error((e as Error).message);
     }
   }
-  const result = evidence?.result;
+  useEffect(()=>setJob(""),[prediction?.id,mode]);
+  const result = job ? detail?.evidence.find(e=>e.job_id===job && e.prediction_id===prediction?.id)?.result as Counterfactual|undefined : evidence?.result;
   return (
     <>
       <PageTitle
@@ -175,7 +180,10 @@ export function CounterfactualLab() {
           />
           <div className="columns-lab">
             <Panel title="搜索条件" subtitle="原始记录、锁定字段与目标间隔">
-              <div className="lab-source">
+              {!isStaticDemo() && mode==="historical"&&<div className="form-row">
+<label>搜索方法</label><Select aria-label="搜索方法" style={{width:"100%"}} value={variant} onChange={setVariant} options={[{value:"v2",label:"V2 自适应稳健搜索"},{value:"compare",label:"V2 与 C5 同条件比较"},{value:"bounds",label:"仅检查目标可达性"},{value:"legacy",label:"经典 C5"}]}/>
+{["v2","compare"].includes(variant)&&<><label>允许失效率 {risk}%</label><Slider ariaLabelForHandle="允许失效率" min={8} max={40} value={risk} onChange={setRisk}/><small>只对指定模拟扰动有效。比较时各方法独享一份预算。</small></>}</div>}
+<div className="lab-source">
                 <span>当前预测</span>
                 <b>{pct(prediction.snapshot.probability)}</b>
                 <small>
@@ -342,6 +350,7 @@ export function CounterfactualLab() {
                   }
                 />
               )}
+              <Reliability value={result}/>
               <Panel
                 title="候选方案"
                 subtitle="比较变化内容、距离与独立压力测试结果"
@@ -353,7 +362,7 @@ export function CounterfactualLab() {
               >
                 {!result ? (
                   <NoData
-                    title="设置条件后开始搜索"
+                    title={running?"正在计算当前条件":"设置条件后开始搜索"}
                     description="系统将返回真实候选，或明确说明当前预算与约束下未找到结果。"
                   />
                 ) : !result.candidates.length ? (
@@ -364,7 +373,7 @@ export function CounterfactualLab() {
                       message={
                         result.status === "no_actionable_features"
                           ? "当前没有可执行变量"
-                          : "当前搜索未返回合格候选"
+                          : "当前没有返回候选，详见计算状态"
                       }
                       description={result.message}
                     />
@@ -389,7 +398,8 @@ export function CounterfactualLab() {
                               硬约束通过
                             </Tag>
                           </div>
-                          <div className="candidate-probability">
+                          {(candidate as Candidate & {verdict?:string}).verdict&&<Tag color={(candidate as Candidate & {verdict?:string}).verdict==="pass"?"green":"orange"}>{(candidate as Candidate & {verdict?:string}).verdict==="pass"?"统计筛选通过":"经验候选 · 未通过统计筛选"}</Tag>}
+<div className="candidate-probability">
                             <span>{pct(result.original_probability)}</span>
                             <ArrowRight size={17} />
                             <strong>{pct(candidate.probability)}</strong>
@@ -438,7 +448,7 @@ export function CounterfactualLab() {
                             </div>
                           </div>
                           <p className="muted tiny">
-                            压力有效率来自20次指定模拟条件；模型重拟合审计：
+                            压力有效率来自{(candidate as Candidate & {audit_policy?:{n:number}}).audit_policy?.n??20}次指定模拟条件；模型重拟合审计：
                             {candidate.model_audit.length
                               ? `${candidate.model_audit.length} 个独立版本，间隔保持率 ${pct(candidate.model_update_validity ?? 0)}`
                               : "尚无独立版本"}
@@ -1635,10 +1645,10 @@ export function Experiments() {
                 </details>
                 {!isStaticDemo() && (
                   <Button
-                    href={"/api/v1/experiments/" + record.id + "/download"}
+                    href={(originalRuns.has(record.id)?"http://127.0.0.1:8181":"")+"/api/v1/experiments/" + record.id + "/download"}
                     icon={<Download size={15} />}
                   >
-                    下载运行证据
+                    {originalRuns.has(record.id)?"从原版下载证据（需登录 8181）":"下载运行证据"}
                   </Button>
                 )}
               </>

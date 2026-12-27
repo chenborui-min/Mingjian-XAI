@@ -55,6 +55,7 @@ def search(
     method="beam",
     progress=None,
     audit_models=None,
+    variant="legacy", risk=.1, audit_n=20, sensitivity=False,
 ):
     started = time.perf_counter()
     if mode == "action":
@@ -126,12 +127,23 @@ def search(
     initial_p = float(adapter.probability(original[None])[0])
     toward_low = initial_p >= bundle.threshold
     target = bundle.threshold - margin if toward_low else bundle.threshold + margin
+    from mingjian.reliable import bounds, race, noise
+    adaptive=variant in ("adaptive","fixed","v2")
+    domain=(mutable,categorical,scales,lower,upper,integer_fields)
+    proof=None
+    if variant in ("v2","reach","bounds"):
+        proof=bounds(bundle,adapter,original,lower,upper,mutable,max_changes,target,toward_low)
+        if proof["decision"]!="unknown" or variant=="bounds":
+            return plain(dict(status=proof["decision"],reach=proof,variant=variant,
+                original_probability=initial_p,threshold=bundle.threshold,mode=mode,target_boundary=target,
+                candidates=[],generation_calls=1,audit_calls=0,selection_trace=[],seconds=time.perf_counter()-started,
+                message="目标超出保守输出界限。" if proof["decision"]!="unknown" else "未排除可行解，尚需搜索。"))
     if not 0 < target < 1:
         raise DomainError("invalid_margin", "目标间隔超出概率范围", 422)
     calls, rejected, audit_calls = 1, 0, 0
     rejection_counts = {}
-    expansion_budget = int(budget * 0.8) if robust else budget
-    expansion_seconds = seconds * 0.8 if robust else seconds
+    expansion_budget = int(budget * (0.7 if adaptive else 0.8)) if robust else budget
+    expansion_seconds = seconds * (0.7 if adaptive else 0.8) if robust else seconds
     seen = set()
     accepted: dict[tuple, dict] = {}
     timed_out = False
@@ -150,37 +162,44 @@ def search(
         if time.perf_counter() - started >= expansion_seconds:
             timed_out = True
             return np.empty((0, len(keys))), np.array([])
-        candidates = []
-        for row in rows:
-            row = np.asarray(row, dtype=float).copy()
-            token = tuple(np.round(row, 7))
-            if token in seen:
-                continue
-            seen.add(token)
-            reasons = validate_candidate(
-                row, original, mutable, lower, upper, categorical, max_changes, integer_fields
-            )
-            if reasons:
-                rejected += 1
-                for reason in reasons:
-                    rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
-            else:
-                candidates.append(row)
-        candidates = candidates[: max(0, expansion_budget - calls)]
-        if not candidates:
-            return np.empty((0, len(keys))), np.array([])
-        matrix = np.array(candidates)
+        # Bulk equivalent of validate_candidate, maintaining generation order.
+        if not len(rows):
+            return np.empty((0,len(keys))),np.array([])
+        data=np.asarray(rows,dtype=float)
+        unique=[]
+        for i,token in enumerate(np.round(data,7).tolist()):
+            key=tuple(token)
+            if key not in seen:
+                seen.add(key)
+                unique.append(i)
+        if not unique:return np.empty((0,len(keys))),np.array([])
+        data=data[unique]
+        changed=~np.isclose(data,original,atol=1e-7,rtol=0)
+        masks=dict(nonfinite=~np.isfinite(data).all(1),
+            locked_field=changed[:,[i for i in range(len(keys)) if i not in mutable]].any(1),
+            too_many_changes=changed.sum(1)>max_changes,
+            outside_permitted_range=((data<lower-1e-7)|(data>upper+1e-7)).any(1))
+        for label,cols in [('illegal_category',categorical),('noninteger_numeric',integer_fields)]:
+            z=data[:,list(cols)]
+            masks[label]=(z!=np.rint(z)).any(1)
+        for label,mask in masks.items():
+            if mask.any():rejection_counts[label]=rejection_counts.get(label,0)+int(mask.sum())
+        invalid=np.logical_or.reduce(list(masks.values()))
+        rejected+=int(invalid.sum())
+        matrix=data[~invalid][:max(0,expansion_budget-calls)]
+        if not len(matrix):return np.empty((0,len(keys))),np.array([])
         p = adapter.probability(matrix)
         calls += len(matrix)
         costs = distance(matrix)
-        for row, probability, cost in zip(matrix, p, costs, strict=True):
+        sizes=(~np.isclose(matrix,original,atol=1e-7,rtol=0)).sum(1)
+        for row, probability, cost,size in zip(matrix, p, costs,sizes, strict=True):
             if success(probability):
                 token = tuple(np.round(row, 7))
                 accepted[token] = {
                     "vector": row,
                     "probability": float(probability),
                     "distance": float(cost),
-                    "changed": int((~np.isclose(row, original, atol=1e-7, rtol=0)).sum()),
+                    "changed": int(size),
                 }
         return matrix, p
 
@@ -336,7 +355,7 @@ def search(
             np.random.set_state(numpy_state)
             random.setstate(python_state)
     candidates = sorted(accepted.values(), key=lambda row: (row["distance"], row["changed"]))[
-        : max(12, count * 4)
+        : (24 if adaptive else max(12, count * 4))
     ]
     selection_trace = []
     trace_by_id = {}
@@ -363,6 +382,7 @@ def search(
             np.min(np.sqrt(((reference - vector) / scales) ** 2).mean(axis=1))
         )
         candidate["screening_input_validity"] = None
+        if adaptive: continue
         if robust:
             if calls + 6 > budget or time.perf_counter() - started >= seconds:
                 trace_by_id[candidate["candidate_id"]]["selection_status"] = "screening_budget_exhausted"
@@ -385,7 +405,11 @@ def search(
         screened.append(candidate)
     # Candidate selection sees only the screening scenarios. Independent audit
     # results below must never feed back into the Pareto set or its ranking.
-    if screened:
+    if adaptive:
+        screened,spent=race(candidates,trace_by_id,adapter,success,domain,screening_rng,
+                            budget-calls,started+seconds,risk,variant,count)
+        calls+=spent
+    elif screened:
         objective = np.array(
             [
                 [
@@ -426,16 +450,17 @@ def search(
                 changes.append(
                     {"key": key, "label": fields[key]["label"], "before": values[key], "after": decoded[key]}
                 )
-        perturbations = np.tile(vector, (20, 1))
-        for i in mutable:
-            if i not in categorical:
-                perturbations[:, i] += audit_rng.normal(0, 0.005 * scales[i], 20)
-                perturbations[:, i] = np.clip(perturbations[:, i], lower[i], upper[i])
-                if fields[keys[i]].get("integer"):
-                    perturbations[:, i] = np.rint(perturbations[:, i])
-        perturb_p = adapter.probability(perturbations)
-        audit_calls += len(perturbations)
-        input_rate = float(np.mean(success(perturb_p)))
+        perturbations=noise(vector,audit_n,audit_rng,*domain)
+        perturb_p=adapter.probability(perturbations)
+        audit_calls+=len(perturbations)
+        input_rate=float(np.mean(success(perturb_p)))
+        candidate["stress"]={"1":input_rate}
+        candidate["first20"]=float(np.mean(success(perturb_p[:20])))
+        if sensitivity:
+            for scale in (.5,2,5):
+                stress=noise(vector,audit_n,np.random.default_rng(seed+900001+index),*domain,scale)
+                candidate["stress"][str(scale)]=float(np.mean(success(adapter.probability(stress))))
+                audit_calls+=audit_n
         reconstructed = {**values, **decoded}
         model_scores = []
         for other in audit_models:
@@ -496,14 +521,16 @@ def search(
                 if model_scores
                 else None,
                 "support_distance": support_distance,
-                "audit_policy": {"n": 20, "seed": seed + 700001, "numeric_noise_mad_scale": 0.005},
+                "audit_policy": {"n": audit_n, "seed": seed + 700001, "numeric_noise_mad_scale": 0.005},
                 "actionability": "historical_comparison_only",
             }
         )
     final = final[:count]
     return plain(
         {
-            "status": "success"
+            "variant":variant,"reach":proof,"risk":risk,"accepted_count":len(accepted),
+            "status": ("certified" if final[0]["verdict"]=="pass" else "insufficient_evidence")
+            if adaptive and final else "insufficient_evidence" if adaptive and accepted else "success"
             if len(final) >= count
             else "partial_success"
             if final
@@ -515,8 +542,8 @@ def search(
             "selection_trace_scope": {
                 "margin_valid_generation_candidates": len(accepted),
                 "shortlist_count": len(selection_trace),
-                "shortlist_limit": max(12, count * 4),
-                "rule": "distance/changed shortlist, screening, Pareto, count limit, then independent audit without replacement",
+                "shortlist_limit": (24 if adaptive else max(12, count * 4)),
+                "rule": "finite-look simultaneous bounds, distance, count limit, independent audit" if adaptive else "distance/changed shortlist, screening, Pareto, count limit, then independent audit without replacement",
                 "features": keys,
                 "categorical_codes": adapter.categories,
                 "all_shortlisted_candidates_recorded": True,
@@ -543,7 +570,7 @@ def search(
             "generation_budget": {
                 "calls": budget,
                 "seconds": seconds,
-                "screening_reserve_fraction": 0.2 if robust else 0,
+                "screening_reserve_fraction": 0.3 if adaptive else 0.2 if robust else 0,
             },
             "locked": locked,
             "permitted_ranges": permitted_ranges,

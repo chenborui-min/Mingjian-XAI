@@ -342,3 +342,26 @@ test("CSV坏行精确定位到字段与文件行号，失败导入不产生数�
     before.map((d: { id: string }) => d.id).sort(),
   );
 });
+
+test("V2 comparison with actual worker",async({page})=>{
+const demo=JSON.parse(readFileSync(resolve(root,".runtime/demo-cases.json"),"utf8"))
+const x=demo.find((c:{title:string})=>c.title.includes("· credit · xgboost · 边界复核"))
+await page.goto("/counterfactual?case="+x.case_id)
+await page.getByText("V2 自适应稳健搜索",{exact:true}).click()
+await page.getByText("V2 与 C5 同条件比较",{exact:true}).click()
+const reply=page.waitForResponse(r=>r.url().endsWith("/counterfactuals")&&r.request().method()==="POST")
+await page.getByRole("button",{name:"生成条件对照",exact:true}).click()
+const res=await reply
+expect(res.status()).toBe(202)
+const id=(await res.json()).id
+await expect.poll(async()=> (await (await page.request.get("/api/v1/jobs/"+id)).json()).state,{timeout:120000}).toBe("succeeded")
+await page.evaluate(()=>window.scrollTo(0,0))
+await expect(page.getByText("V2 · 可达性与可靠性",{exact:true})).toBeVisible({timeout:120000})
+await expect(page.getByText("C5",{exact:true}).first()).toBeVisible()
+for(const width of [1440,768,390]){
+await page.setViewportSize({width,height:900})
+await page.waitForTimeout(500)
+await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),{timeout:5000}).toBeLessThanOrEqual(0)
+await page.screenshot({path:resolve(evidence,"compare-"+width+".png"),fullPage:true})
+}
+})

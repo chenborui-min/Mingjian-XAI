@@ -33,6 +33,8 @@ class ExplainRequest(StrictModel):
 
 
 class CounterfactualRequest(StrictModel):
+    variant: Literal["legacy","v2","bounds","compare"] = "legacy"
+    risk: float = Field(default=.1,ge=.08,le=.4)
     prediction_id: str
     mode: Literal["historical", "action"] = "historical"
     locked: list[str] = Field(default_factory=list, max_length=100)

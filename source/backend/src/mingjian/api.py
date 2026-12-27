@@ -223,7 +223,7 @@ def create_app():
                 )
             )
             response.set_cookie(
-                "mingjian_session",
+                "mingjian_v2_session",
                 token,
                 httponly=True,
                 secure=settings().cookie_secure,
@@ -233,7 +233,7 @@ def create_app():
             # A non-HttpOnly double-submit token lets a refreshed same-origin app
             # reconstruct its request header; its hash is also bound to this session.
             response.set_cookie(
-                "mingjian_csrf",
+                "mingjian_v2_csrf",
                 csrf,
                 httponly=False,
                 secure=settings().cookie_secure,
@@ -249,12 +249,12 @@ def create_app():
     @app.post("/api/v1/auth/logout")
     def logout(request: Request, response: Response, user=Depends(current_user)):
         with transaction() as session:
-            token = token_hash(request.cookies.get("mingjian_session", ""))
+            token = token_hash(request.cookies.get("mingjian_v2_session", ""))
             login = session.scalar(select(LoginSession).where(LoginSession.token_hash == token))
             if login:
                 session.delete(login)
-        response.delete_cookie("mingjian_session")
-        response.delete_cookie("mingjian_csrf")
+        response.delete_cookie("mingjian_v2_session")
+        response.delete_cookie("mingjian_v2_csrf")
         return {"status": "logged_out"}
 
     @app.get("/api/v1/overview")

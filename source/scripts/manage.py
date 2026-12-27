@@ -65,7 +65,7 @@ def main():
     (ROOT / ".cache/tmp").mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
-        "MINGJIAN_ROOT": str(ROOT),
+        "MINGJIAN_ROOT": str(ROOT), "PYTHONPATH":str(ROOT/"backend/src"), "PROCESSOR_ARCHITECTURE":"AMD64",
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
         "MPLCONFIGDIR": str(ROOT / ".cache/matplotlib"),

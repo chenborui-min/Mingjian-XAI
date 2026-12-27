@@ -48,7 +48,7 @@ def bootstrap_users() -> None:
 
 
 def current_user(request: Request) -> User:
-    token = request.cookies.get("mingjian_session", "")
+    token = request.cookies.get("mingjian_v2_session", "")
     if not token:
         raise DomainError("unauthenticated", "请先登录工作台", 401)
     with transaction() as session:

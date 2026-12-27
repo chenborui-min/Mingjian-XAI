@@ -1,0 +1,11 @@
+task,metric,n,mean,median
+credit,coverage,2500,0.071578,0.0
+credit,distance,2385,0.11407660533598683,0.0
+credit,calls,2500,838.8404,1096.0
+credit,version,2500,0.0447,0.0
+credit,success,2500,-0.0008,0.0
+bank,coverage,2500,0.0005100000000000001,0.0
+bank,distance,674,0.011869436201780416,0.0
+bank,calls,2500,-242.7772,0.0
+bank,version,2500,0.0,0.0
+bank,success,2500,0.0,0.0

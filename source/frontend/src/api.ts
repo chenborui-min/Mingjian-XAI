@@ -15,7 +15,7 @@ export function csrfToken() {
   return (
     document.cookie
       .split("; ")
-      .find((v) => v.startsWith("mingjian_csrf="))
+      .find((v) => v.startsWith("mingjian_v2_csrf="))
       ?.split("=")[1] || ""
   );
 }

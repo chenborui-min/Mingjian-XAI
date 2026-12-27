@@ -13,15 +13,15 @@ class Settings(BaseSettings):
     broker_url: str = "redis://127.0.0.1:6379/0"
     broker_key_prefix: str = "mingjian:"
     host: str = "127.0.0.1"
-    port: int = 8181
+    port: int = 8182
     cookie_secure: bool = False
     session_hours: int = 12
     lease_seconds: int = 900
     training_device: str = "auto"
     max_upload_bytes: int = 12 * 1024 * 1024
     allowed_origins: list[str] = [
-        "http://127.0.0.1:8181",
-        "http://localhost:8181",
+        "http://127.0.0.1:8182",
+        "http://localhost:8182",
         "http://127.0.0.1:5173",
         "http://localhost:5173",
         "http://127.0.0.1:4173",

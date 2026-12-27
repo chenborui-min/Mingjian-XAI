@@ -274,7 +274,15 @@ def perform(kind, payload, actor_id, progress):
             from mingjian.counterfactual import search
 
             parameters = {key: value for key, value in payload.items() if key != "prediction_id"}
+            variant=parameters.get("variant","legacy")
+            if variant!="legacy":
+                parameters.update(robust=True,support=True,method="beam",audit_n=200)
+            if variant=="compare":
+                parameters["variant"]="v2"
             output = search(bundle, values, progress=progress, audit_models=audit_versions, **parameters)
+            if variant=="compare" and parameters.get("mode")=="historical":
+                parameters["variant"]="legacy"
+                output["baseline"]=search(bundle,values,progress=progress,audit_models=audit_versions,**parameters)
         return {
             **output,
             "cache": {"hit": False},

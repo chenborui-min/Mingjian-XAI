@@ -2469,3 +2469,9 @@ details pre,
   margin: 0 0 14px;
   line-height: 1.7;
 }
+
+.columns-lab > div, .columns-lab .candidate, .columns-lab .panel, .columns-lab .candidate-list { min-width:0; max-width:100%; }
+.columns-lab .ant-tag {white-space:normal;overflow-wrap:anywhere}
+.columns-lab .ant-table-wrapper {min-width:0;max-width:100%}
+@media(max-width:1050px){.columns-lab {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px){.columns-lab .candidate-list {grid-template-columns:minmax(0,1fr)}}
